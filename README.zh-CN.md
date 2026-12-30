@@ -33,7 +33,7 @@
 
 > 请审计 OWNER/REPO，列出默认分支可达的具体提交，对照 GitHub 首页、全时段贡献图和 API，给出最小处理方案。本次只读，不发布、不改历史。
 
-指令包含 Palimpsest 实例、备份还原、SHA 映射和需要单独核准的操作。**安装过滤器只影响后续本地提交**，不会改写历史、编辑 PR 或调整 GitHub 设置。请保留真实贡献及项目要求的 AI 使用披露。
+指令包含 只读审计、定点改写演练、逐提交 Python 核验脚本和回滚流程。**安装过滤器只影响后续本地提交**，不会改写历史、编辑 PR 或调整 GitHub 设置。请保留真实贡献及项目要求的 AI 使用披露。
 
 ## 安装过滤器
 
@@ -67,4 +67,4 @@ node tests/integration.cjs
 - 非 UTF-8、包含 NUL、异常文件类型，以及清理后只剩空白或注释的消息会被拒绝。请检查原文再提交。
 - `.runtime/` 保存运行副本和卸载登记，请妥善保留。审阅源码更新后重新安装。**移动目录、清理未跟踪文件、切换模式或替换旧版前先卸载**，避免两套过滤器同时运行。
 
-[CC 署名配置](https://code.claude.com/docs/en/settings-reference#attribution) · [历史改写案例](https://github.com/orangeofcarl0-sys/palimpsest/pull/245) · [可选 CI 门禁示例](https://github.com/orangeofcarl0-sys/palimpsest/pull/246)
+[CC 署名配置](https://code.claude.com/docs/en/settings-reference#attribution)

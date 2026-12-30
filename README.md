@@ -33,7 +33,7 @@ Send [the standalone prompt](agent/PROMPT.en.md) with a short assignment:
 
 > Audit OWNER/REPO. Identify the exact commits reachable from the default branch. Compare the GitHub sidebar, all-time graph and API. Return the smallest safe remedy. Read only, no publishing or history changes.
 
-The prompt includes the Palimpsest case, backup and rollback checks, old-to-new commit mapping and separate approval points. Installing this filter changes **future local commits**. It never rewrites history, edits PRs or changes GitHub settings. Keep required AI-use disclosures and legitimate credits.
+The prompt includes a read-only audit, a targeted rewrite rehearsal, a Python verifier for every commit and rollback instructions. Installing this filter changes **future local commits**. It never rewrites history, edits PRs or changes GitHub settings. Keep required AI-use disclosures and legitimate credits.
 
 ## Install the filter
 
@@ -67,4 +67,4 @@ Installation adds an include to the **current user’s global Git configuration*
 - The filter refuses non-UTF-8 or NUL input, unexpected file types and removal that leaves only whitespace or comments. Inspect the message before retrying.
 - Keep `.runtime/` private and intact. It holds the installed copy and removal registry. Run install again after reviewing updates. **Uninstall before moving or cleaning the checkout, switching modes or replacing an older installation.** Do not stack two copies.
 
-[Claude Code attribution settings](https://code.claude.com/docs/en/settings-reference#attribution) · [Historical rewrite example](https://github.com/orangeofcarl0-sys/palimpsest/pull/245) · [Optional CI example](https://github.com/orangeofcarl0-sys/palimpsest/pull/246)
+[Claude Code attribution settings](https://code.claude.com/docs/en/settings-reference#attribution)
