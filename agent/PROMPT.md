@@ -85,6 +85,31 @@ gh api --method GET --paginate "repos/$repo/commits" -f sha="$old" -f author=cla
 
 实际打开 https://github.com/OWNER/REPO 和 /graphs/contributors，等侧栏加载，选择 All，分别截图。记录时间、标题计数、实际头像账号、全时段名单和具名 API。作者查询为零不能排除共同作者。不可访问的入口标记未核验。
 
+在切换前，逐笔将 `sha` 设为命中提交的完整旧 SHA，查询 [Commit.authors](https://docs.github.com/en/graphql/reference/commits#commit) 并在本地保存结果。切换后按第 3.3 节的映射换成对应的新 SHA 再查。旧对象届时可能已无法访问。
+
+~~~bash
+gh api graphql --paginate -f owner="${repo%/*}" -f name="${repo#*/}" -f oid="$sha" -f query='
+  query($owner: String!, $name: String!, $oid: GitObjectID!, $endCursor: String) {
+    repository(owner: $owner, name: $name) {
+      object(oid: $oid) {
+        ... on Commit {
+          oid
+          authors(first: 100, after: $endCursor) {
+            totalCount
+            nodes { user { login } }
+            pageInfo { hasNextPage endCursor }
+          }
+        }
+      }
+    }
+  }' --jq '
+    .data.repository.object
+    | if .authors == null then error("commit or authors unavailable")
+      else {oid, total: .authors.totalCount, logins: [.authors.nodes[].user.login]} end'
+~~~
+
+汇总[所有分页](https://cli.github.com/manual/gh_api)，核对每页的 `oid` 与请求一致，条目总数等于 `total`。首项是主作者，其余是 GitHub 识别的共同作者。逐对确认合法署名仍在。`null` 表示未能关联账号，保留该位置并核对原始身份或尾注。查询失败、对象缺失或分页不全时标记为未核验，不能记为零命中。
+
 ## 2. 按证据选择操作
 
 | 发现 | 操作 |
@@ -125,52 +150,59 @@ git filter-repo --version
 
 ### 3.2 只改已核准的行
 
-为每条目标提交保存原始消息和人工核对的期望消息，以完整旧 SHA 为文件名。下面是仅处理一条标准尾注的示例。先把 target 设为确认的完整旧 SHA。若原文有不同模型名、CRLF、多个尾注、签名或特殊编码，按原始字节逐条制定期望，不能放宽成全仓正则替换。仅用第一节已核验为真实尾注的行。
+下面的示例一次处理一笔或多笔已核准的提交，每笔只删除一行经第 1 节确认的标准机器共同作者尾注。把 `target` 设为完整旧 SHA。多笔时将第一行改为 `targets=("$first" "$second")`，各变量均为逐笔核准的完整旧 SHA。只在第 3.1 节的 `trial` 根目录中操作。
 
 ~~~bash
-export TARGET_SHA="${target:?set the reviewed full SHA}"
-git merge-base --is-ancestor "$TARGET_SHA" "$old"
-~~~
-
-先从原始对象提取消息，不用 git log 的格式化输出。用保留字节与换行的编辑器仅编辑 expected 中的副本，删除已确认的整行，人工核对差异。文件名使用完整旧 SHA，不加扩展名。
-
-~~~bash
-mkdir -p "$work/expected"
-python - "$TARGET_SHA" "$work" <<'PY'
-import pathlib, subprocess, sys
-oid, root = sys.argv[1:]
-if subprocess.check_output(["git","rev-parse","--verify",oid+"^{commit}"]).decode().strip() != oid:
-    raise SystemExit("full commit SHA required")
-message = subprocess.check_output(["git","cat-file","commit",oid]).split(b"\n\n",1)[1]
-with (pathlib.Path(root)/"expected"/oid).open("xb") as f:
-    f.write(message)
+targets=("$target")
+mkdir "$work/originals" "$work/expected"
+python - "$work" "$old" "${targets[@]}" <<'PY'
+from pathlib import Path
+import re, subprocess as sp, sys
+root, old, *ids = sys.argv[1:]
+if not ids or len(ids) != len(set(ids)):
+    raise SystemExit("expected distinct targets")
+for oid in ids:
+    if not re.fullmatch("[0-9a-f]{40}", oid) or sp.check_output(["git", "cat-file", "-t", oid]) != b"commit\n":
+        raise SystemExit("full commit SHA required")
+    sp.run(["git", "merge-base", "--is-ancestor", oid, old], check=True)
+    message = sp.check_output(["git", "cat-file", "commit", oid]).split(b"\n\n", 1)[1]
+    for folder in ("originals", "expected"):
+        with (Path(root) / folder / oid).open("xb") as f:
+            f.write(message)
 PY
 ~~~
 
-在此暂停，完成期望文件编辑与复核后再演练改写。
+暂停并逐笔复核。只编辑 `expected` 中以旧 SHA 命名的副本，删除核准的整行，逐字节保留其他内容和换行。用 `git diff --no-index -- "$work/originals" "$work/expected" || test "$?" = 1` 核对全部差异，退出码 1 表示存在差异。多处匹配、特殊格式或归属不明时先停下单独审查。保留引用与代码示例，禁止全仓正则替换。
 
 ~~~bash
+export TARGET_SHAS="${targets[*]}"
 git filter-repo --preserve-commit-hashes --preserve-commit-encoding \
   --prune-empty never --prune-degenerate never --refs "$ref" \
   --commit-callback '
-import os
-if commit.original_id == os.environ["TARGET_SHA"].encode("ascii"):
-    lines = commit.message.splitlines(keepends=True)
-    trailer = b"Co-Authored-By: Claude <noreply@anthropic.com>"
-    hit = [i for i, line in enumerate(lines) if line.rstrip(b"\r\n") == trailer]
-    if len(hit) != 1:
-        raise ValueError("expected exactly one reviewed trailer")
-    del lines[hit[0]]
-    commit.message = b"".join(lines)
-    if not commit.message.strip():
-        raise ValueError("empty message")
+from pathlib import Path
+import os, re
+oid = commit.original_id.decode("ascii")
+if oid in os.environ["TARGET_SHAS"].split():
+    original = (Path("../originals") / oid).read_bytes()
+    expected = (Path("../expected") / oid).read_bytes()
+    if commit.message != original or not expected.strip():
+        raise ValueError("source mismatch or empty message")
+    lines = original.splitlines(keepends=True)
+    trailer = rb"Co-Authored-By: [^<>\r\n]+ <noreply@anthropic\.com>"
+    hits = [i for i, line in enumerate(lines) if re.fullmatch(trailer, line.rstrip(b"\r\n"))]
+    if len(hits) != 1:
+        raise ValueError("expected one reviewed trailer")
+    del lines[hits[0]]
+    if b"".join(lines) != expected:
+        raise ValueError("unreviewed change")
+    commit.message = expected
 '
 new=$(git rev-parse "$ref")
 test "$new" != "$old"
 cp "$(git rev-parse --git-path filter-repo/commit-map)" "$work/commit-map"
 ~~~
 
-若工具拒绝非新克隆，重建 trial，不要在用户仓库加 force。多条提交用一次完整 SHA 到期望字节的映射，校验旧消息完全相同再写入。作者纠错单独审批，只改明确核准的字段。保留作者时间、提交者时间、时区、正常正文、父顺序和空提交。旧签名可能失效，统计并说明，禁止伪造。
+若工具拒绝非新克隆，重建 trial，不要在用户仓库加 force。作者纠错单独审批，只改明确核准的字段。保留作者时间、提交者时间、时区、正常正文、父顺序和空提交。旧签名可能失效，统计并说明，禁止伪造。
 
 ### 3.3 独立验证每一个提交
 
@@ -178,10 +210,10 @@ cp "$(git rev-parse --git-path filter-repo/commit-map)" "$work/commit-map"
 
 ~~~bash
 git fsck --full
-python - "$old" "$new" "$work" <<'PY'
+python - "$old" "$new" "$work" "${targets[@]}" <<'PY'
 from pathlib import Path
 import subprocess as sp, sys
-old, new, work = sys.argv[1:]
+old, new, work = sys.argv[1:4]
 w = Path(work)
 def git(repo, *args):
     return sp.check_output(["git", "-C", str(repo), *args])
@@ -198,6 +230,7 @@ check(len(rows)==len(a)==len(b) and set(mapping)==a and
       set(mapping.values())==b and mapping[old]==new, "non-bijective map")
 wanted = {p.name:p.read_bytes() for p in (w/"expected").iterdir() if p.is_file()}
 check(wanted and set(wanted)<=a, "missing or unknown target")
+check(set(wanted) == set(sys.argv[4:]), "unexpected target set")
 def raw(repo, oid):
     return git(repo, "cat-file", "commit", oid).split(b"\n\n", 1)
 for x,y in mapping.items():
@@ -274,6 +307,8 @@ node tests/integration.cjs
 
 安装后在没有远端的临时仓库复核实际账号配置。仅为本次命令使用测试身份。使用合成地址，不把探针合入正式分支。
 
+若项目自带过滤器，在临时仓库用同一组提交消息做两次测试。先用隔离的 Git 配置只启用项目 Hook，再验证全局与项目 Hook 串联。记录执行顺序、拒绝时的退出码和最终对象。全局过滤器可能先清掉署名，导致项目 Hook 即使未运行也看似通过。保留用户原有配置。
+
 ~~~bash
 (
   set -euo pipefail
@@ -315,9 +350,13 @@ node tests/integration.cjs
 - 隔离模拟未装 Hook、路径覆盖、底层对象写入、错误作者环境变量、PR 篡改检查器及末笔正常但中间违规。按项目授权名单判定真实协作者，不信任单纯邮箱作为认证。
 - 检查结果绑定确切 PR head 和可信发布来源。评估 squash 或 merge 最终消息新增署名的风险，合入后复查实际 SHA。保留原必需检查，不擅改发布方式。仅在获得授权后设置必需检查。
 
+若目标分支尚无可信检查器，先按现有规则审查并测试引入检查器的 PR。启用必需检查后，在获准的测试 PR 上验证违规时确实阻止合入、修正后才放行。若检查 PR 正文，可仅在正文中增删不含真实链接的测试字段，验证同一 Head 收到新结果。记录检查发布者、Head 和合入状态。未经授权不合并，未实测的步骤标明未核验。
+
 ## 5. GitHub 页面残留
 
-记录切换时间。GitHub 提示统计可能需要约 24 小时刷新。主线、API 和贡献图已正确，仅首页异常时，先复核网页实际渲染。准备下面的 Support 草稿，仅在获准后发送，截图打码。
+记录切换和复查时间。若默认分支、API 与全时段贡献图均已核实无误，仅首页异常，等侧栏渲染后分别记录头像和计数，将首页标记为**待刷新**。除非维护者要求继续监测，否则记录当前证据和建议复查时间后即可结束等待。GitHub 给出的约 24 小时是刷新参考，不能据此自动改名或再次改写历史。
+
+复查后若仍有偏差，可准备以下 Support 草稿。截图先打码，仅在获准后发送。
 
 ~~~text
 Subject — Contributors sidebar differs from the all-time graph
@@ -341,9 +380,12 @@ current branch history and release tags. Both screenshots are attached.
 
 逐行填写。状态只能根据实际证据写通过、失败、未执行、未核验或待刷新。显式列出未解决问题和下一步。
 
+完整 SHA、账号和原始消息保留在非公开审计记录中。对外分享通用经验时，改用占位符和合成示例，省略仓库、个人信息及可关联的链接。
+
 | 验收项 | 操作前 | 操作后 | 证据位置与时间 | 状态与下一步 |
 | --- | --- | --- | --- | --- |
 | 账号、邮箱来源、提交数和可达性 | | | | |
+| 新旧 SHA 对应的原始尾注与账号，含未解析项 | | | | |
 | 完整 SHA、树、父链、映射及签名 | | | | |
 | 备份还原、标签、保护、CI | | | | |
 | 首页计数与名单、全时段图、API | | | | |
