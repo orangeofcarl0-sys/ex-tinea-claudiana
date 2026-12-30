@@ -1,5 +1,7 @@
 # Ex Tinea Claudiana
 
+[![Regression](https://github.com/orangeofcarl0-sys/ex-tinea-claudiana/actions/workflows/regression.yml/badge.svg?branch=main)](https://github.com/orangeofcarl0-sys/ex-tinea-claudiana/actions/workflows/regression.yml) · [MIT](LICENSE)
+
 **English** · [简体中文](README.zh-CN.md)
 
 Keep Claude Code out of GitHub’s contributor list while keeping human co-authors in the commit.
@@ -37,17 +39,17 @@ The prompt includes a read-only audit, a targeted rewrite rehearsal, a Python ve
 
 ## Install the filter
 
-Use **Node.js 20+** and Git in a trusted, permanent directory. No npm dependencies or model calls. Tested on Windows with Git 2.53.0 and MinGit 2.56.1. Review [the installer](filter/manage.cjs) before granting it access to your Git configuration.
+Use **Node.js 20+** and Git in a trusted, permanent directory. No npm dependencies or model calls. GitHub Actions runs the suite on Windows, Linux and macOS with Node.js 20 and 24. Review [the installer](filter/manage.cjs) before granting it access to your Git configuration.
 
-~~~powershell
+~~~sh
 git clone https://github.com/orangeofcarl0-sys/ex-tinea-claudiana.git
 cd ex-tinea-claudiana
 node tests/integration.cjs
-.\install.cmd
-.\status.cmd
+node filter/manage.cjs install
+node filter/manage.cjs status
 ~~~
 
-Installation adds an include to the **current user’s global Git configuration**. It can affect every repository used by that account. For a test-only run, stop after the Node command. The [test suite](tests/integration.cjs) uses a separate Git configuration and leaves disposable, remote-free repositories under `tests/case-*` for inspection.
+Installation adds an include to the **current user’s global Git configuration**. It can affect every repository used by that account. For a test-only run, stop after node tests/integration.cjs. The [test suite](tests/integration.cjs) uses a separate Git configuration and leaves disposable, remote-free repositories under `tests/case-*` for inspection.
 
 | Task | Windows | Node entry point |
 | --- | --- | --- |

@@ -24,7 +24,9 @@ for(const eol of ['\n','\r\n']){
 for(const t of [human,'fix: support Claude','\x60\x60\x60\n'+ai+'\n\x60\x60\x60','> '+ai,'Reviewed-by: Alice <a@example.invalid>','Explain Generated with Claude Code.']){
  assert.equal(sanitize(Buffer.from(t)).toString(),t)
 }
-assert.throws(()=>sanitize(Buffer.from(ai)));
+assert.throws(()=>sanitize(Buffer.from(ai)), /Only Claude/);
+assert.throws(()=>sanitize(Buffer.from([0xff])), /encoding/);
+assert.throws(()=>sanitize(Buffer.from([65,0,66])), /NUL/);
 console.log('PASS exact filtering, CRLF/LF, human, body, code, empty, idempotence');
 fs.mkdirSync(repo);git('init','-q');git('config','core.autocrlf','false');
 fs.writeFileSync(env.GIT_CONFIG_GLOBAL,'[user]\n\tname = Fixture\n');
@@ -46,11 +48,11 @@ function commit(label,flags){
 }
 existing('.git/hooks');
 try {
- manage('install'); manage('install');git('init','-q','new-repository');assert.ok(fs.existsSync(repo+'/new-repository/.git/HEAD'));console.log('PASS new git init');
+ manage('install'); manage('install');manage('status',repo);git('init','-q','new-repository');assert.ok(fs.existsSync(repo+'/new-repository/.git/HEAD'));console.log('PASS new git init');
  commit('default ordinary',['-m',msg]);commit('default --no-verify',['--no-verify','-m',msg]);
  const path='tools/project hooks';
  existing(path);git('config','--local','core.hooksPath',path);
- manage('attach',repo);manage('attach',repo);
+ manage('attach',repo);manage('attach',repo);manage('status',repo);
  fs.writeFileSync(repo+'/in.txt',msg);
  commit('custom -F',['-F','in.txt']);commit('custom --no-verify amend',['--amend','--no-verify','-m',msg]);
  fs.writeFileSync(repo+'/reject','');
@@ -61,6 +63,8 @@ try {
  assert.ok(fs.readFileSync(log,'utf8').endsWith(msg));
  console.log('PASS original rejection, pre-push stdin, no extra commit');
 }finally{manage('uninstall')}
+manage('uninstall');
+run(process.execPath,['filter/manage.cjs','status',repo],dir,true);
 assert.equal(git('config','--get','core.hooksPath'),'tools/project hooks');
 assert.equal(git('config','--global','--get','user.name'),'Fixture');
 assert.ok(!fs.readFileSync(env.GIT_CONFIG_GLOBAL,'utf8').includes('/.runtime/'));

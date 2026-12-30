@@ -1,5 +1,7 @@
 # Ex Tinea Claudiana · 摆脱 Claude 癣
 
+[![Regression](https://github.com/orangeofcarl0-sys/ex-tinea-claudiana/actions/workflows/regression.yml/badge.svg?branch=main)](https://github.com/orangeofcarl0-sys/ex-tinea-claudiana/actions/workflows/regression.yml) · [MIT](LICENSE)
+
 [English](README.md) · **简体中文**
 
 清理 Claude Code 自动写入的署名，保留真实共同作者。
@@ -37,14 +39,14 @@
 
 ## 安装过滤器
 
-需要 **Node.js 20+** 和 Git。无需安装 npm 依赖，不调用模型。已在 Windows 的 Git 2.53.0 与 MinGit 2.56.1 上实测。选择只有可信用户可写的固定目录，先审阅[安装程序](filter/manage.cjs)。
+需要 **Node.js 20+** 和 Git。无需安装 npm 依赖，不调用模型。GitHub Actions 在 Windows、Linux、macOS 上分别使用 Node.js 20 和 24 回归。选择只有可信用户可写的固定目录，先审阅[安装程序](filter/manage.cjs)。
 
-~~~powershell
+~~~sh
 git clone https://github.com/orangeofcarl0-sys/ex-tinea-claudiana.git
 cd ex-tinea-claudiana
 node tests/integration.cjs
-.\install.cmd
-.\status.cmd
+node filter/manage.cjs install
+node filter/manage.cjs status
 ~~~
 
 安装会向**当前用户的全局 Git 配置**添加 include，可能影响该用户的所有仓库。只想体验时，执行到 Node 测试命令即可。[隔离测试](tests/integration.cjs)使用独立配置，保留无远端的测试仓库供检查，位于 `tests/case-*`。

@@ -2,6 +2,11 @@
   "name": "ex-tinea-claudiana",
   "version": "0.1.0",
   "private": true,
-  "engines": { "node": ">=20" },
-  "scripts": { "test": "node tests/integration.cjs" }
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "test": "node tests/integration.cjs"
+  },
+  "license": "MIT"
 }
