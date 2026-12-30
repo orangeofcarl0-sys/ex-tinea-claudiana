@@ -85,6 +85,31 @@ gh api --method GET --paginate "repos/$repo/commits" -f sha="$old" -f author=cla
 
 Open https://github.com/OWNER/REPO and its /graphs/contributors page. Wait for the sidebar, select All in the graph and capture both. Record time, title count, actual logins, all-time list and named API results. Zero author hits cannot rule out co-authorship. Mark inaccessible views unverified.
 
+Before cutover, query [Commit.authors](https://docs.github.com/en/graphql/reference/commits#commit) for each affected full SHA and save the results privately. After cutover, set `sha` to each corresponding new SHA from the map in section 3.3 and repeat. The old objects may no longer be accessible.
+
+~~~bash
+gh api graphql --paginate -f owner="${repo%/*}" -f name="${repo#*/}" -f oid="$sha" -f query='
+  query($owner: String!, $name: String!, $oid: GitObjectID!, $endCursor: String) {
+    repository(owner: $owner, name: $name) {
+      object(oid: $oid) {
+        ... on Commit {
+          oid
+          authors(first: 100, after: $endCursor) {
+            totalCount
+            nodes { user { login } }
+            pageInfo { hasNextPage endCursor }
+          }
+        }
+      }
+    }
+  }' --jq '
+    .data.repository.object
+    | if .authors == null then error("commit or authors unavailable")
+      else {oid, total: .authors.totalCount, logins: [.authors.nodes[].user.login]} end'
+~~~
+
+Combine [all pages](https://cli.github.com/manual/gh_api). Verify that each `oid` matches the requested SHA and the entry count equals `total`. The first entry is the primary author. The rest are co-authors GitHub recognized. Compare each pair to confirm legitimate credits remain. Keep `null` entries in place and check the raw author and trailers for unresolved accounts. Mark failed queries, missing objects or incomplete pages unverified. They cannot establish zero matches.
+
 ## 2. Choose a remedy from the evidence
 
 | Finding | Action |
@@ -125,52 +150,59 @@ git filter-repo --version
 
 ### 3.2 Change only reviewed lines
 
-Save the original and reviewed expected message for each target, named by full old SHA. Set target to one confirmed full old SHA. This example handles one exact line. For different names, CRLF, multiple trailers, signatures or unusual encodings, prepare individual byte-level expectations. Never broaden this to repository-wide regex replacement. Use only verified trailer lines from section 1.
+This example handles one or more approved commits in one pass. Each must have exactly one standard machine co-author line verified in section 1. Set `target` to the full old SHA. For multiple commits, replace the first line with `targets=("$first" "$second")`, using individually approved full old SHAs. Run only from the root of `trial` created in section 3.1.
 
 ~~~bash
-export TARGET_SHA="${target:?set the reviewed full SHA}"
-git merge-base --is-ancestor "$TARGET_SHA" "$old"
-~~~
-
-Prepare the expected file from the original raw message before running the callback. The following extracts bytes without Git log formatting. Edit only the expected copy in a byte-preserving editor, delete the exact reviewed line, then inspect the diff. Verify the filename uses the full old SHA, with no extension.
-
-~~~bash
-mkdir -p "$work/expected"
-python - "$TARGET_SHA" "$work" <<'PY'
-import pathlib, subprocess, sys
-oid, root = sys.argv[1:]
-if subprocess.check_output(["git","rev-parse","--verify",oid+"^{commit}"]).decode().strip() != oid:
-    raise SystemExit("full commit SHA required")
-message = subprocess.check_output(["git","cat-file","commit",oid]).split(b"\n\n",1)[1]
-with (pathlib.Path(root)/"expected"/oid).open("xb") as f:
-    f.write(message)
+targets=("$target")
+mkdir "$work/originals" "$work/expected"
+python - "$work" "$old" "${targets[@]}" <<'PY'
+from pathlib import Path
+import re, subprocess as sp, sys
+root, old, *ids = sys.argv[1:]
+if not ids or len(ids) != len(set(ids)):
+    raise SystemExit("expected distinct targets")
+for oid in ids:
+    if not re.fullmatch("[0-9a-f]{40}", oid) or sp.check_output(["git", "cat-file", "-t", oid]) != b"commit\n":
+        raise SystemExit("full commit SHA required")
+    sp.run(["git", "merge-base", "--is-ancestor", oid, old], check=True)
+    message = sp.check_output(["git", "cat-file", "commit", oid]).split(b"\n\n", 1)[1]
+    for folder in ("originals", "expected"):
+        with (Path(root) / folder / oid).open("xb") as f:
+            f.write(message)
 PY
 ~~~
 
-Stop here until the expected file has been edited and reviewed.
+Pause for review. Edit only the copies in `expected` named by old SHA. Remove the approved line and preserve every other byte, including line endings. Review the diff with `git diff --no-index -- "$work/originals" "$work/expected" || test "$?" = 1` to allow exit code 1 for differences. Stop for separate review if multiple lines match, the format differs or attribution is uncertain. Preserve quotes and code examples. Never apply a repository-wide regex replacement.
 
 ~~~bash
+export TARGET_SHAS="${targets[*]}"
 git filter-repo --preserve-commit-hashes --preserve-commit-encoding \
   --prune-empty never --prune-degenerate never --refs "$ref" \
   --commit-callback '
-import os
-if commit.original_id == os.environ["TARGET_SHA"].encode("ascii"):
-    lines = commit.message.splitlines(keepends=True)
-    trailer = b"Co-Authored-By: Claude <noreply@anthropic.com>"
-    hit = [i for i, line in enumerate(lines) if line.rstrip(b"\r\n") == trailer]
-    if len(hit) != 1:
-        raise ValueError("expected exactly one reviewed trailer")
-    del lines[hit[0]]
-    commit.message = b"".join(lines)
-    if not commit.message.strip():
-        raise ValueError("empty message")
+from pathlib import Path
+import os, re
+oid = commit.original_id.decode("ascii")
+if oid in os.environ["TARGET_SHAS"].split():
+    original = (Path("../originals") / oid).read_bytes()
+    expected = (Path("../expected") / oid).read_bytes()
+    if commit.message != original or not expected.strip():
+        raise ValueError("source mismatch or empty message")
+    lines = original.splitlines(keepends=True)
+    trailer = rb"Co-Authored-By: [^<>\r\n]+ <noreply@anthropic\.com>"
+    hits = [i for i, line in enumerate(lines) if re.fullmatch(trailer, line.rstrip(b"\r\n"))]
+    if len(hits) != 1:
+        raise ValueError("expected one reviewed trailer")
+    del lines[hits[0]]
+    if b"".join(lines) != expected:
+        raise ValueError("unreviewed change")
+    commit.message = expected
 '
 new=$(git rev-parse "$ref")
 test "$new" != "$old"
 cp "$(git rev-parse --git-path filter-repo/commit-map)" "$work/commit-map"
 ~~~
 
-If the tool rejects a non-fresh clone, recreate trial. Never force it in the working repository. For many commits use one full-SHA map, matching exact original bytes before applying expected replacements. Approve identity corrections separately. Preserve both timestamps, time zones, prose, parent order and empty commits. Count signature losses and never forge signatures.
+If the tool rejects a non-fresh clone, recreate trial. Never force it in the working repository. Approve identity corrections separately. Preserve both timestamps, time zones, prose, parent order and empty commits. Count signature losses and never forge signatures.
 
 ### 3.3 Verify every commit independently
 
@@ -178,10 +210,10 @@ The Python 3 verifier below covers message-only edits. Place reviewed full messa
 
 ~~~bash
 git fsck --full
-python - "$old" "$new" "$work" <<'PY'
+python - "$old" "$new" "$work" "${targets[@]}" <<'PY'
 from pathlib import Path
 import subprocess as sp, sys
-old, new, work = sys.argv[1:]
+old, new, work = sys.argv[1:4]
 w = Path(work)
 def git(repo, *args):
     return sp.check_output(["git", "-C", str(repo), *args])
@@ -198,6 +230,7 @@ check(len(rows)==len(a)==len(b) and set(mapping)==a and
       set(mapping.values())==b and mapping[old]==new, "non-bijective map")
 wanted = {p.name:p.read_bytes() for p in (w/"expected").iterdir() if p.is_file()}
 check(wanted and set(wanted)<=a, "missing or unknown target")
+check(set(wanted) == set(sys.argv[4:]), "unexpected target set")
 def raw(repo, oid):
     return git(repo, "cat-file", "commit", oid).split(b"\n\n", 1)
 for x,y in mapping.items():
@@ -274,6 +307,8 @@ Only with approval run node filter/manage.cjs install, then node filter/manage.c
 
 After installation verify the actual user configuration in a disposable repository without a remote. Use a synthetic identity only for these commands. Keep probes out of product branches.
 
+If the project has its own filter, run the same messages twice in disposable repositories. First use isolated Git configuration with only project hooks, then test the combined global and project hooks. Record execution order, rejection exit codes and stored objects. A global filter can hide a project hook that never ran. Leave the operator’s configuration intact.
+
 ~~~bash
 (
   set -euo pipefail
@@ -315,9 +350,13 @@ The local package neither enforces remote policy nor changes author identities. 
 - In isolation simulate absent hooks, path overrides, direct object writes, identity overrides, checker modification and a clean tip hiding a bad intermediate commit. Respect project contributor policy. Email alone cannot authenticate a user.
 - Bind results to the exact PR head and trusted publisher. Account for final squash or merge messages and recheck the actual merged SHA. Preserve required checks and merge policy. Only enforce new checks with explicit approval.
 
+If the base lacks a trusted checker, review and test the initial PR under existing rules. Once the check is required, use an authorized test PR to verify that a violation blocks merging and a correction clears the block. For a PR body check, change only a synthetic field without a live link and verify a fresh result on the same head. Record the publisher, head and merge status. Merge only with approval and mark untested steps unverified.
+
 ## 5. Check GitHub after the change
 
-Record the cutover time. GitHub advises allowing about 24 hours for refresh. If only the sidebar differs, verify it after rendering. Prepare the following support draft. Redact screenshots and send only with permission.
+Record the cutover and observation times. If the default branch, API and all-time graph are correct but the sidebar differs, let it render and record avatars and count separately. Mark the sidebar **refresh pending**. Unless the operator requested monitoring, hand off the evidence and a suggested recheck time, then stop waiting. GitHub estimates about 24 hours for a refresh. Elapsed time alone never authorizes a rename or another rewrite.
+
+If the discrepancy persists at recheck, prepare the following support draft. Redact screenshots and send only with permission.
 
 ~~~text
 Subject — Contributors sidebar differs from the all-time graph
@@ -341,9 +380,12 @@ Verify the restored branch name, SHA, tags, rules and triggered CI. Investigate 
 
 Fill every row with evidence. Use passed, failed, not run, unverified or refresh pending. List unresolved decisions and next steps.
 
+Keep full SHAs, accounts and raw messages in the private audit record. When sharing general guidance, use placeholders and synthetic examples. Omit repository identifiers, personal details and traceable links.
+
 | Check | Before | After | Evidence and time | Status and next step |
 | --- | --- | --- | --- | --- |
 | Accounts, identity source, counts and reachability | | | | |
+| Raw trailers and accounts for each old and new SHA, including unresolved entries | | | | |
 | Full SHAs, trees, parents, mapping and signatures | | | | |
 | Restore test, tags, protection and CI | | | | |
 | Sidebar count and logins, all-time graph and API | | | | |
