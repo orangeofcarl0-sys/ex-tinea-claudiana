@@ -1,5 +1,14 @@
 # 给维护 Agent 的操作指令 · 清理 Claude Contributors
 
+**简体中文** · [English](PROMPT.en.md) · [Ex Tinea Claudiana](https://github.com/orangeofcarl0-sys/ex-tinea-claudiana)
+
+本文件可以单独转发。请填写以下字段，也可直接采用所有者已明确提供的指令。
+
+- 目标仓库与本地目录为 OWNER/REPO、PATH。
+- 默认范围仅限只读审计。
+- 真实贡献、必要披露及发布记录默认全部保留。
+- 默认未授权写操作。若有授权，列出具体动作、核准提交、复核人和维护窗口。
+
 你负责当前目标仓库的 Git 归因治理。先确认目标仓库，尤其不要把存放这份提示词的工具仓库误当成目标。默认先只读审计。可以完成已获授权的操作，不要把本文当成改写历史、修改全局配置、关闭保护、外发工单或更改默认分支的授权。只在尚缺必要决定时集中询问一次，说明具体影响、回滚办法和完整目标 SHA。
 
 ## 1. 先把现象拆开
@@ -7,7 +16,6 @@
 记录本次时间、仓库 URL、当前工作区改动、默认分支名和远端完整 SHA。检查 Git 身份来源、活动分支和 worktree、子模块、发布标签、签名、开放 PR、CI 和规则集。不要打印 token 或整份可能带凭据的配置。以下命令以已确认的默认分支远端为准，先替换占位符。
 
 ~~~sh
-git remote -v
 git status --short --branch
 git rev-parse --is-shallow-repository
 git config --show-origin --get-all core.hooksPath
@@ -49,14 +57,14 @@ gh api --paginate repos/OWNER/REPO/contributors --jq '.[].login'
 2. 在隔离完整镜像中创建仓库外的 git bundle create BACKUP --all，运行 git bundle verify BACKUP，再在空目录还原并验证旧 HEAD。独立保存 LFS、子模块和平台数据的恢复入口。备份不能代替未提交工作区检查点。
 3. 先离线试改。用 git-filter-repo 或可审计转换程序，只处理指定分支上的已核准原 SHA，精确删除对应 trailer。保留作者、提交者、时间、时区、正文、其余 trailer、空提交、合并拓扑和父顺序。错误测试身份另列明确映射。对签名失效单列说明，不复制失效签名。不要直接把新提交过滤器批量套在历史上。
 4. 输出完整 old_sha → new_sha 表。逐提交比较树、父链映射及允许变化的元数据，核对总数、git fsck --full、git diff --exit-code OLD NEW 和两个 HEAD 的 tree。任何非预期差异都停止。当前导航更新单独提交，原 CI、审批和实验档案继续引用真实旧 SHA。
-5. 向所有者报告影响范围、备份、旧新 SHA 和回滚条件。仅在已获明确授权后，复查远端仍为 OLD，最小范围临时放行。明确指定目标，例如 git push --force-with-lease=refs/heads/BRANCH:OLD origin NEW:refs/heads/BRANCH。确认实际 push URL，镜像克隆不可直接镜像推送。禁止无条件 force、删除标签、孤儿分支压扁历史。
+5. 向所有者报告影响范围、备份、旧新 SHA 和回滚条件。仅在已获明确授权后，复查远端仍为 OLD，最小范围临时放行。明确指定目标，例如 git push --force-with-lease=refs/heads/BRANCH:OLD origin NEW:refs/heads/BRANCH。使用独立的非镜像发布远端，确认实际 push URL，禁止镜像推送。禁止无条件 force、删除标签、孤儿分支压扁历史。
 6. 无论成功或失败都恢复并读回保护。若需回滚，先确认远端仍指向本次 NEW，并经授权以 NEW 为租约恢复 OLD。出现别人新提交时停止。重新克隆复验归因、标签、CI。通知协作者不要把旧历史合并回来。
 
 ## 4. 防复发
 
 查官方版本说明。支持时将 attribution 设为 false，旧版本按支持范围分别设置 commit、pr 为空字符串及 sessionUrl 为 false。合并已有设置，保留管理员政策和必要披露。配置只减少生成机会。
 
-如有安装授权，使用 Ex Tinea Claudiana 的 README，在可信固定目录运行 node tests/integration.cjs，再执行安装和状态检查。核对实际使用的 Git 可执行文件、配置来源和每个自定义 Hook 项目。新建无远端的隔离仓库，测试 -m、-F、--no-verify，检查 git cat-file commit HEAD。混合真实共同作者和 CC 邮箱，确保只移除目标行。不能把测试提交推到产品仓库。
+如有安装授权，使用 [Ex Tinea Claudiana 中文 README](https://github.com/orangeofcarl0-sys/ex-tinea-claudiana/blob/main/README.zh-CN.md)，在可信固定目录运行 node tests/integration.cjs，再执行安装和状态检查。核对实际使用的 Git 可执行文件、配置来源和每个自定义 Hook 项目。新建无远端的隔离仓库，测试 -m、-F、--no-verify，检查 git cat-file commit HEAD。混合真实共同作者和 CC 邮箱，确保只移除目标行。不能把测试提交推到产品仓库。
 
 多人或自动发布项目另行评估远端门禁。检查器从可信基线读取，检查全部新增原始提交和最终合并消息，绑定完整 head。不要执行候选的不可信代码或泄露写权限。为浅历史、全零 before、PR 中间提交、合并与检查器自修改补反例。该工具只交付本地过滤，不得报告远端已受保护。
 

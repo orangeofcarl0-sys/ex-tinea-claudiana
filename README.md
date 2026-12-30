@@ -1,49 +1,70 @@
-# Ex Tinea Claudiana · 摆脱 Claude 癣
+# Ex Tinea Claudiana
 
-两件可以独立使用的工具。一个追溯 GitHub 上已经出现的 Claude 贡献者，另一个在 Git 创建提交前清理 Claude Code 自动署名。
+**English** · [简体中文](README.zh-CN.md)
 
-名字借用医学拉丁语的 tinea（癣）和拟造的形容词 Claudiana，加上 ex 表示脱离。项目昵称，非医学诊断名。
+Keep Claude Code out of GitHub’s contributor list while keeping human co-authors in the commit.
 
-## ① 给 Agent 的清理 Prompt
+| What happened? | Start here |
+| --- | --- |
+| Claude already appears on GitHub | [Give your agent the audit and cleanup prompt](agent/PROMPT.en.md) · [中文指令](agent/PROMPT.md) |
+| Claude Code keeps adding its name | [Install the local Git filter](#install-the-filter) |
+| The default branch is clean but the sidebar still shows Claude | [Check the three GitHub views](agent/PROMPT.en.md#5-check-github-after-the-change) before touching history again |
 
-**[复制完整操作指令](agent/PROMPT.md)**，与目标仓库地址、授权范围一起交给 Agent。可单独发送这个文件。
+The name is a playful nod to medical Latin. *Tinea Claudiana* is our nickname for a footer that keeps coming back.
 
-> 目标仓库是 OWNER/REPO。请按附件审计 Claude Contributors。先给出主线可达的证据与最小处理方案。本次仅审计，不改历史，不调整保护，不对外发帖。
+## See what changes
 
-内含 Palimpsest 原案、只读命令、历史改写前的备份与复验、SHA 映射、首页缓存排查及防复发验收。默认分支干净时直接检查展示层。
+A commit containing both a human collaborator and an automated credit becomes:
 
-## ② Git 署名过滤器
+~~~diff
+ fix: handle an empty reading stream
 
-**[过滤逻辑](filter/filter.cjs)** · [安装管理](filter/manage.cjs) · [隔离测试](tests/integration.cjs)
+ Co-authored-by: Claude Martin <martin@example.invalid>
+ Signed-off-by: Sam <sam@example.invalid>
+-🤖 Generated with [Claude Code](https://claude.com/claude-code)
+-Co-Authored-By: Claude Opus <noreply@anthropic.com>
+~~~
 
-在你信任且只有受信任用户可写的固定目录解压。需要 Node.js 20+ 和 Git，运行时没有 npm 依赖。以下命令在项目根目录执行。
+The filter matches the co-author **email**, regardless of the model name. It also removes recognized standalone Claude Code footers and Claude-Session links. It leaves author and committer headers alone. An example that exactly matches a removable line should go inside a Markdown code fence. See [the matching rules](filter/filter.cjs).
+
+## Audit an existing repository
+
+Send [the standalone prompt](agent/PROMPT.en.md) with a short assignment:
+
+> Audit OWNER/REPO. Identify the exact commits reachable from the default branch. Compare the GitHub sidebar, all-time graph and API. Return the smallest safe remedy. Read only, no publishing or history changes.
+
+The prompt includes the Palimpsest case, backup and rollback checks, old-to-new commit mapping and separate approval points. Installing this filter changes **future local commits**. It never rewrites history, edits PRs or changes GitHub settings. Keep required AI-use disclosures and legitimate credits.
+
+## Install the filter
+
+Use **Node.js 20+** and Git in a trusted, permanent directory. No npm dependencies or model calls. Tested on Windows with Git 2.53.0 and MinGit 2.56.1. Review [the installer](filter/manage.cjs) before granting it access to your Git configuration.
 
 ~~~powershell
+git clone https://github.com/orangeofcarl0-sys/ex-tinea-claudiana.git
+cd ex-tinea-claudiana
 node tests/integration.cjs
 .\install.cmd
 .\status.cmd
 ~~~
 
-卸载用 **uninstall.cmd**。也可以运行 node filter/manage.cjs 加 install、status、attach 或 uninstall。使用当前用户的 Git 全局配置，不影响其他系统账号。没有后台进程或模型调用。
+Installation adds an include to the **current user’s global Git configuration**. It can affect every repository used by that account. For a test-only run, stop after the Node command. The [test suite](tests/integration.cjs) uses a separate Git configuration and leaves disposable, remote-free repositories under `tests/case-*` for inspection.
 
-| 输入 | 处理 |
-|---|---|
-| 共同作者邮箱为 noreply@anthropic.com，即使模型名变化 | 移除该行 |
-| 已知 Generated with Claude Code 行、Claude-Session 链接 | 移除该行 |
-| Claude Martin 使用自己的邮箱、Signed-off-by、Reviewed-by | 保留 |
-| 围栏代码、引用、普通正文 | 保留。独立成行且完全匹配的示例请放进代码围栏 |
-| 只剩自动署名、非 UTF-8、NUL 或非普通消息文件 | 拒绝，原文件不写回 |
+| Task | Windows | Node entry point |
+| --- | --- | --- |
+| Install or refresh | `.\install.cmd` | `node filter/manage.cjs install` |
+| Inspect a repository | `.\status.cmd "D:\work\app"` | `node filter/manage.cjs status "/absolute/path/to/app"` |
+| Attach a custom hook directory in compatibility mode | `.\attach.cmd "D:\work\app"` | `node filter/manage.cjs attach "/absolute/path/to/app"` |
+| Remove registered includes | `.\uninstall.cmd` | `node filter/manage.cjs uninstall` |
 
-### 配置与迁移
+**Git 2.56+** uses [native hook registration](https://git-scm.com/docs/git-hook) for prepare-commit-msg, commit-msg and applypatch-msg. Existing hook directories stay in place.
 
-- **Git 2.56+** 通过独立 include 注册 prepare-commit-msg、commit-msg、applypatch-msg，项目 Hook 路径不变。
-- **兼容模式** 在 Git 2.53 实测。通过 include 设置 core.hooksPath，转发已有常用客户端 Hook。自定义路径的仓库请运行 .\attach.cmd "F:\path to\repo"，再用 .\status.cmd "F:\path to\repo" 检查。自定义路径日后再次改动需复核。兼容模式会增加进程开销，不用于承载特殊服务端 Hook 的账号。
-- **从旧版迁移** 不要同时安装两份。先保存旧版自定义仓库列表，执行旧版卸载，再装此版并逐一 attach。升级 Git 跨模式时也先卸载再装。请以平时实际使用的 Git 运行命令。
-- **运行文件** 位于本目录 .runtime，包含生成脚本、配置和卸载登记。更新源码后重跑安装。移动、删除目录或清理未跟踪文件前先卸载。不要把 .runtime 提交到 Git。
-- **覆盖范围** prepare-commit-msg 在常规 git commit --no-verify 仍会执行。之后编辑器、其他 Hook 仍可重新插入署名。显式禁用 Hook、直接写对象、独立 Git 环境和 GitHub API 可能绕开本地过滤。没有改写旧历史、更改 Author 或 Committer、编辑 PR、安装远端 CI 的功能。
+**Compatibility mode** sets core.hooksPath through an include and [forwards common client hooks](filter/dispatch.sh). If a repository overrides that path, attach its absolute root and check status again. This adds a local include. Recheck after switching hook managers. Avoid this mode on Git servers with custom receive hooks.
 
-### 复验
+## Verify and maintain
 
-Windows 上使用 Git for Windows 2.53.0 和独立 MinGit 2.56.1 各跑过一轮。测试在 tests/case-* 下使用独立 Git 配置，保留无远端的测试仓库供核验。覆盖安装去重、新建仓库、普通提交、--no-verify、-F、amend、原 Hook 拒绝、pre-push 输入、真实共同作者保留与卸载。测试用 git cat-file commit 直接读取提交对象。
+- The integration test reads raw commit objects after ordinary commits, `--no-verify`, `-F` and amend. It also checks fresh repository creation, project hook rejection, pre-push input and uninstall.
+- [Git still invokes prepare-commit-msg](https://git-scm.com/docs/githooks#_prepare_commit_msg) with `--no-verify`. A later editor or hook can add text again. Direct object writes, separate Git installations and remote APIs can bypass this filter. Status checks registration, not the final commit.
+- The filter refuses non-UTF-8 or NUL input, unexpected file types and removal that leaves only whitespace or comments. Inspect the message before retrying.
+- Keep `.runtime/` private and intact. It holds the installed copy and removal registry. Run install again after reviewing updates. **Uninstall before moving or cleaning the checkout, switching modes or replacing an older installation.** Do not stack two copies.
 
-[Git Hooks 说明](https://git-scm.com/docs/githooks) · [原生 Hook 注册](https://git-scm.com/docs/git-hook)
+[Claude Code attribution settings](https://code.claude.com/docs/en/settings-reference#attribution) · [Historical rewrite example](https://github.com/orangeofcarl0-sys/palimpsest/pull/245) · [Optional CI example](https://github.com/orangeofcarl0-sys/palimpsest/pull/246)
